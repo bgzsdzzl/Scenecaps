@@ -7,6 +7,31 @@
 
 ---
 
+## [1.1.0] - 2026-11-29
+
+首个 MINOR 功能版本，API / ABI 向后兼容 1.0.x。
+
+### 新增
+
+- 变体继承 / 组合：`FScenecapsVariant::ParentVariant` 支持变体稀疏继承，子覆盖父，`GetVariantChain` 返回继承链并检测环路
+- 分帧 / 异步生成：`UScenecapsAsyncSpawnSubsystem` 按每帧条目数生成，带完成委托与安全取消
+- 运行时 Data Layer 流式处理：Game 目标也提供状态查询 / 设置与按距离批量激活 API
+- 资产 Diff / Merge：`PerformAssetDiff` 接入编辑器资产对比，`FScenecapsAssetDiffUtils` 提供文本 diff、合并与 JSON 导入导出
+- 编辑器内首次使用教程：打开资产编辑器时自动弹出引导页（可关闭），Help 菜单可重新打开
+- Python API：`unreal.ScenecapsPythonLibrary` 暴露创建资产、生成集合、添加条目 / 变体、保存等函数
+- HDRI 天空盒增强：可调旋转、曝光锁定、反射开关，关闭时干净还原
+
+### 变更
+
+- HISM LOD：`SpawnCollectionAsHISM` 的 `NumLODs` / `LODScreenSize` 参数现在真实生效（映射为剔除距离与 LOD 距离缩放）
+- `UActorFactory` / `UFactory` 显式注册到编辑器，修复资产拖入关卡与新建的注册时机问题
+
+### 兼容性
+
+- 所有新增字段带默认值，旧资产 / 旧配置反序列化安全；公开 API 仅追加不删改
+
+---
+
 ## [1.0.2] - 2026-11-27
 
 ### 修复

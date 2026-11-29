@@ -61,6 +61,8 @@ TWeakPtr<SScenecapsEditorViewport> GetViewportWidget() const { return ViewportWi
 
     void OnDetailsPropertyCommitted(const FPropertyChangedEvent& PropertyChangedEvent);
     void OnAssetPropertyCommitted(const FPropertyChangedEvent& PropertyChangedEvent);
+    /** UScenecapsViewportSettings 在 Details 面板被编辑后，立即应用 HDRI 变更并保存 config */
+    void OnViewportSettingsChanged(const FPropertyChangedEvent& PropertyChangedEvent);
 
     void RefreshLocalizedUI();
 

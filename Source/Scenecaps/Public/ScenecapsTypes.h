@@ -182,6 +182,11 @@ struct SCENECAPS_API FScenecapsEntryOverride
 /**
  * 一个场景变体（如 Day / Night）。
  * Overrides 稀疏表，为空则整个变体等价于 Base。
+ *
+ * 继承语义：ParentVariant 指向父变体。应用本变体时会先递归应用父变体的
+ * overrides，再应用自身的 overrides（子覆盖父）。继承是稀疏覆盖而非整体
+ * 复制：父未覆盖的字段保持 Base 的值，父子都未覆盖的字段同样保持 Base。
+ * 检测到继承环路时会跳过该变体并输出警告。
  */
 USTRUCT(BlueprintType)
 struct SCENECAPS_API FScenecapsVariant
@@ -191,6 +196,10 @@ struct SCENECAPS_API FScenecapsVariant
 	/** 变体名（NAME_None 保留给 Base，不能使用）。 */
 	UPROPERTY(EditAnywhere, Category = "Scenecaps")
 	FName Name;
+
+	/** 父变体名；NAME_None 表示直接基于 Base，无父变体。 */
+	UPROPERTY(EditAnywhere, Category = "Scenecaps")
+	FName ParentVariant = NAME_None;
 
 	UPROPERTY(EditAnywhere, Category = "Scenecaps", meta = (MultiLine = true))
 	FText Description;
