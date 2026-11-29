@@ -122,6 +122,24 @@ public:
         const TArray<UDataLayerAsset*>& DataLayers,
         bool bActivate);
 
+    /** 空指针安全的运行时状态查询：World / Layer / Manager / Instance 缺失时返回 Unloaded */
+    UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Scenecaps|World Partition")
+    static EDataLayerRuntimeState GetDataLayerRuntimeStateSafe(
+        UWorld* World,
+        UDataLayerAsset* DataLayer);
+
+    /**
+     * 按参考点半径批量切换 Data Layer 运行时状态。
+     * 仅对“有归属 Actor 落在半径内”的层生效，避免每帧无条件重设状态。
+     */
+    UFUNCTION(BlueprintCallable, Category = "Scenecaps|World Partition")
+    static void ActivateDataLayersByDistance(
+        UWorld* World,
+        const TArray<UDataLayerAsset*>& DataLayers,
+        const FVector& ReferencePoint,
+        float Radius,
+        bool bActivate);
+
     // ---- HLOD 集成 ----
 
     UFUNCTION(BlueprintCallable, Category = "Scenecaps|World Partition")

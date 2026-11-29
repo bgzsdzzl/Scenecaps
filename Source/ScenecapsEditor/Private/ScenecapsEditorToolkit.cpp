@@ -260,8 +260,34 @@ TSharedRef<SDockTab> FScenecapsEditorToolkit::SpawnTab_Details(const FSpawnTabAr
     AssetDetailsView = AssetView;
     DetailsAssetWidget = StaticCastSharedRef<SWidget>(AssetView);
 
+    // HDRI 强度/旋转/曝光锁定等视口设置直接编辑 config CDO，无需改动视口工具条布局
+    TSharedRef<IDetailsView> SettingsView = PropModule.CreateDetailView(DetailsArgs);
+    SettingsView->OnFinishedChangingProperties().AddSP(this, &FScenecapsEditorToolkit::OnViewportSettingsChanged);
+    SettingsView->SetObject(GetViewportSettings());
+    TSharedRef<SWidget> SettingsWidget = StaticCastSharedRef<SWidget>(SettingsView);
+
     SAssignNew(DetailsHost, SBox)[DetailsAssetWidget.ToSharedRef()];
-    return MakeTab(DetailsTabId, SC_LOCTEXT(DetailsTabLabel, "Details"), DetailsHost.ToSharedRef());
+    TSharedRef<SWidget> DetailsRoot = SNew(SVerticalBox)
+        + SVerticalBox::Slot().FillHeight(1.f)
+        [
+            DetailsHost.ToSharedRef()
+        ]
+        + SVerticalBox::Slot().AutoHeight()
+        [
+            SNew(SBorder).Padding(FMargin(4.f, 2.f))
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SNew(STextBlock).Text(SC_LOCTEXT(ViewportSettingsLabel, "Viewport Settings (HDRI)"))
+                ]
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SettingsWidget
+                ]
+            ]
+        ];
+    return MakeTab(DetailsTabId, SC_LOCTEXT(DetailsTabLabel, "Details"), DetailsRoot);
 }
 
 TSharedRef<SDockTab> FScenecapsEditorToolkit::MakeTab(const FName&, const FText& Label, TSharedRef<SWidget> Content)
@@ -340,8 +366,13 @@ void FScenecapsEditorToolkit::EnsureHDRISkySphere()
 void FScenecapsEditorToolkit::ApplyHDRISkyboxToPreview()
 {
     const UScenecapsViewportSettings* Settings = GetViewportSettings();
-    const bool bEnabled = IsHDRISkyboxEnabled();
-    UTextureCube* HDRI = bEnabled ? Settings->HDRISkyboxTexture.LoadSynchronous() : nullptr;
+    UTextureCube* LoadedHDRI = Settings->bEnableHDRISkybox
+        ? Settings->HDRISkyboxTexture.LoadSynchronous() : nullptr;
+
+    // 强度为 0 时隐藏天空球：M_SkyBox 在强度 0 下会渲染纯黑，覆盖视口深色背景
+    const float Intensity = FMath::Max(0.f, Settings->HDRISkyboxIntensity);
+    const bool bHasVisibleHDRI = (LoadedHDRI != nullptr) && (Intensity > 0.f);
+    UTextureCube* HDRI = bHasVisibleHDRI ? LoadedHDRI : nullptr;
 
     if (!PreviewScene.IsValid()) return;
 
@@ -352,13 +383,28 @@ void FScenecapsEditorToolkit::ApplyHDRISkyboxToPreview()
     if (SkyMat)
     {
         static const FName SkyBoxParam(TEXT("SkyBox"));
+        static const FName RotationParam(TEXT("CubemapRotation"));
+        static const FName IntensityParam(TEXT("Intensity"));
+
         UTexture* CurrentTexture = nullptr;
+        float CurrentRotation = 0.0f;
+        float CurrentIntensity = 0.0f;
         SkyMat->GetTextureParameterValue(SkyBoxParam, CurrentTexture);
-        if (CurrentTexture != static_cast<UTexture*>(HDRI))
+        SkyMat->GetScalarParameterValue(RotationParam, CurrentRotation);
+        SkyMat->GetScalarParameterValue(IntensityParam, CurrentIntensity);
+
+        // 与引擎 AdvancedPreviewScene 一致：CubemapRotation 传 度数 / 360
+        const float DesiredRotation = bHasVisibleHDRI ? (Settings->HDRISkyboxRotation / 360.0f) : 0.0f;
+        const float DesiredIntensity = bHasVisibleHDRI ? Intensity : 0.0f;
+        const bool bChanged = (CurrentTexture != static_cast<UTexture*>(HDRI))
+            || !FMath::IsNearlyEqual(CurrentRotation, DesiredRotation, KINDA_SMALL_NUMBER)
+            || !FMath::IsNearlyEqual(CurrentIntensity, DesiredIntensity, KINDA_SMALL_NUMBER);
+
+        if (bChanged)
         {
             SkyMat->SetTextureParameterValueEditorOnly(SkyBoxParam, HDRI);
-            SkyMat->SetScalarParameterValueEditorOnly(FName(TEXT("CubemapRotation")), 0.0f);
-            SkyMat->SetScalarParameterValueEditorOnly(FName(TEXT("Intensity")), Settings->HDRISkyboxIntensity);
+            SkyMat->SetScalarParameterValueEditorOnly(RotationParam, DesiredRotation);
+            SkyMat->SetScalarParameterValueEditorOnly(IntensityParam, DesiredIntensity);
             SkyMat->PostEditChange();
         }
     }
@@ -366,7 +412,7 @@ void FScenecapsEditorToolkit::ApplyHDRISkyboxToPreview()
     UStaticMeshComponent* SkySphere = HDRISkySphere.Get();
     if (SkySphere)
     {
-        SkySphere->SetVisibility(HDRI != nullptr, true);
+        SkySphere->SetVisibility(bHasVisibleHDRI, true);
     }
 
     // IBL 照明：bDefaultLighting=false 时预览场景没有 SkyLight，需要自建一个
@@ -383,10 +429,13 @@ void FScenecapsEditorToolkit::ApplyHDRISkyboxToPreview()
 
     if (USkyLightComponent* SkyLight = PreviewScene->SkyLight)
     {
-        SkyLight->SetVisibility(HDRI != nullptr);
-        SkyLight->SetIntensity(HDRI ? Settings->HDRISkyboxIntensity : 0.0f);
+        // 关闭反射贡献时 SkyLight 归零，HDRI 仅作为可见背景
+        const bool bIBLEnabled = bHasVisibleHDRI && Settings->bShowSkySphereInReflection;
+        SkyLight->SetVisibility(bIBLEnabled);
+        SkyLight->SetIntensity(bIBLEnabled ? Intensity : 0.0f);
         SkyLight->SourceType = SLS_SpecifiedCubemap;
-        if (HDRI) SkyLight->SetCubemap(HDRI);
+        SkyLight->SetSourceCubemapAngle(bIBLEnabled ? Settings->HDRISkyboxRotation : 0.0f);
+        SkyLight->SetCubemap(bIBLEnabled ? HDRI : nullptr);
         SkyLight->SetCaptureIsDirty();
         SkyLight->MarkRenderStateDirty();
     }
@@ -795,6 +844,15 @@ void FScenecapsEditorToolkit::OnAssetPropertyCommitted(const FPropertyChangedEve
     {
         RefreshOutliner();
     }
+}
+
+void FScenecapsEditorToolkit::OnViewportSettingsChanged(const FPropertyChangedEvent&)
+{
+    if (UScenecapsViewportSettings* Settings = GetViewportSettings())
+    {
+        Settings->SaveConfig();
+    }
+    ApplyHDRISkyboxToPreview();
 }
 
 void FScenecapsEditorToolkit::ShowEntryDetails(FGuid EntryId) { ShowEntriesDetails({ EntryId }); }

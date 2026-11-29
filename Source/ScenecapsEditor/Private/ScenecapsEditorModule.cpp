@@ -11,12 +11,16 @@
 #include "ScenecapsLocalization.h"
 #include "ScenecapsModule.h"
 #include "ScenecapsAssetCategories.h"
+#include "ScenecapsOnboarding.h"
+#include "ScenecapsViewportConfig.h"
 #include "AssetDefinitionRegistry.h"
 #include "Subsystems/PlacementSubsystem.h"
 #include "Factories/AssetFactoryInterface.h"
 
 #include "Widgets/SWindow.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ToolMenus.h"
 #include "AssetToolsModule.h"
@@ -26,6 +30,12 @@
 #include "HAL/IConsoleManager.h"
 
 #define LOCTEXT_NAMESPACE "ScenecapsEditorModule"
+
+namespace
+{
+    // 标记引导页 Tab 是否已注册（无查询 API，用文件级状态代替）
+    bool GBOnboardingTabRegistered = false;
+}
 
 void FScenecapsEditorModule::StartupModule()
 {
@@ -72,10 +82,27 @@ void FScenecapsEditorModule::StartupModule()
 
     RegisterContentBrowserMenus();
     RegisterConsoleCommands();
+
+    // 引导页 Tab 注册：菜单入口与首次自动弹出共用同一个 Tab。
+    RegisterOnboardingTab();
+
+    // 初次使用时自动弹出一次教程：延迟到编辑器主窗口就绪后，避免启动过程中弹窗。
+    if (GetMutableDefault<UScenecapsViewportSettings>()->bShowOnboardingOnOpen)
+    {
+        ScheduleOnboardingAutoOpen();
+    }
 }
 
 void FScenecapsEditorModule::ShutdownModule()
 {
+    // 先撤销尚未触发的延迟弹出，确保模块卸载后不会有回调再打开 Tab。
+    if (OnboardingTickerHandle.IsValid())
+    {
+        FTSTicker::GetCoreTicker().RemoveTicker(OnboardingTickerHandle);
+        OnboardingTickerHandle.Reset();
+    }
+    UnregisterOnboardingTab();
+
     if (GEditor)
     {
         if (UPlacementSubsystem* Placement = GEditor->GetEditorSubsystem<UPlacementSubsystem>())
@@ -185,6 +212,28 @@ void FScenecapsEditorModule::RegisterContentBrowserMenus()
                         })));
             }
         }));
+
+    // 追加教程入口：不依赖选中资产，右键内容浏览器任意位置都能打开。
+    UToolMenu* TutorialAssetMenu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu");
+    FToolMenuSection& TutorialSection = TutorialAssetMenu->FindOrAddSection(
+        "ScenecapsTutorial", SC_LOCTEXT(ScenecapsTutorialSection, "Scenecaps"));
+    TutorialSection.AddMenuEntry(
+        "Scenecaps_OpenTutorial",
+        SC_LOCTEXT(OpenTutorial, "Scenecaps 使用教程"),
+        SC_LOCTEXT(OpenTutorialTip, "打开 Scenecaps 入门引导页"),
+        FSlateIcon(),
+        FUIAction(FExecuteAction::CreateStatic(&FScenecapsEditorModule::OpenOnboardingTab)));
+
+    // 主菜单 Help 中同样提供入口，方便随时回看教程。
+    UToolMenu* HelpMenu = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Help");
+    FToolMenuSection& HelpSection = HelpMenu->FindOrAddSection(
+        "ScenecapsHelp", SC_LOCTEXT(ScenecapsHelpSection, "Scenecaps"));
+    HelpSection.AddMenuEntry(
+        "Scenecaps_OpenTutorial_Help",
+        SC_LOCTEXT(OpenTutorial, "Scenecaps 使用教程"),
+        SC_LOCTEXT(OpenTutorialTip, "打开 Scenecaps 入门引导页"),
+        FSlateIcon(),
+        FUIAction(FExecuteAction::CreateStatic(&FScenecapsEditorModule::OpenOnboardingTab)));
 }
 
 void FScenecapsEditorModule::RegisterConsoleCommands()
@@ -234,6 +283,68 @@ void FScenecapsEditorModule::RegisterConsoleCommands()
             ECVF_Default);
         if (Cmd) RegisteredConsoleCommands.Add(Cmd);
     }
+}
+
+void FScenecapsEditorModule::RegisterOnboardingTab()
+{
+    const FName TabId(TEXT("Scenecaps_Onboarding"));
+    if (GBOnboardingTabRegistered)
+    {
+        return; // 已注册（例如模块重载），避免重复注册。
+    }
+
+    FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
+        TabId,
+        FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&)
+            {
+                return SNew(SDockTab)
+                    .TabRole(ETabRole::NomadTab)
+                    .Label(SC_LOCTEXT(OnboardingTabLabel, "Scenecaps 使用教程"))
+                    [
+                        SNew(SScenecapsOnboarding)
+                    ];
+            }))
+        .SetDisplayName(SC_LOCTEXT(OnboardingTabDisplayName, "Scenecaps 使用教程"))
+        .SetTooltipText(SC_LOCTEXT(OnboardingTabTooltip, "查看 Scenecaps 的初次使用教程"))
+        .SetMenuType(ETabSpawnerMenuType::Hidden);
+    GBOnboardingTabRegistered = true;
+}
+
+void FScenecapsEditorModule::UnregisterOnboardingTab()
+{
+    if (GBOnboardingTabRegistered)
+    {
+        FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FName(TEXT("Scenecaps_Onboarding")));
+        GBOnboardingTabRegistered = false;
+    }
+}
+
+void FScenecapsEditorModule::ScheduleOnboardingAutoOpen()
+{
+    if (OnboardingTickerHandle.IsValid())
+    {
+        return;
+    }
+
+    OnboardingTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+        FTickerDelegate::CreateLambda([](float /*DeltaTime*/) -> bool
+            {
+                // 模块可能已经卸载，仅在仍处于加载状态时打开。
+                if (!FModuleManager::Get().IsModuleLoaded(TEXT("ScenecapsEditor")))
+                {
+                    return false;
+                }
+                OpenOnboardingTab();
+                return false; // 一次性：自动弹出只执行一次
+            }),
+        1.0f);
+}
+
+void FScenecapsEditorModule::OpenOnboardingTab()
+{
+    const FName TabId(TEXT("Scenecaps_Onboarding"));
+    // TryInvokeTab 在 Tab 已打开时会自动激活已有实例，不会重复弹出。
+    FGlobalTabmanager::Get()->TryInvokeTab(TabId);
 }
 
 #undef LOCTEXT_NAMESPACE

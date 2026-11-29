@@ -41,6 +41,10 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Scenecaps|Variants")
 	FScenecapsEntry ApplyVariantToEntry(const FScenecapsEntry& BaseEntry, FName VariantName) const;
 
+	/** 返回从根父变体到指定变体的继承链（含自身）；变体不存在或检测到环路时返回已解析部分。 */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Scenecaps|Variants")
+	TArray<FName> GetVariantChain(FName VariantName) const;
+
 	// ---- 新增：变体插值/过渡 ----
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Scenecaps|Variants")
 	FScenecapsInterpolatedEntry InterpolateEntry(
@@ -121,6 +125,21 @@ public:
 		const FTransform& WorldTransform,
 		bool bIncludeHidden,
 		FName VariantName,
+		TMap<FGuid, AActor*>& OutEntryToActor);
+
+	/**
+	 * 分帧生成专用：只生成单个条目（含程序化多实例），不递归子条目。
+	 * ParentWorld 为父条目的世界变换；OutEntryToActor 记录条目代表 Actor，供调用方自行挂接父子关系。
+	 * 返回的数组第一个元素为条目代表 Actor（若成功生成）。
+	 */
+	TArray<AActor*> SpawnSingleEntry(
+		UWorld* World,
+		UObject* WorldContextObject,
+		const FScenecapsEntry& BaseEntry,
+		const FTransform& ParentWorld,
+		FName VariantName,
+		bool bIncludeHidden,
+		bool bParentSkipped,
 		TMap<FGuid, AActor*>& OutEntryToActor);
 
 	// ---- 新增：程序化生成 ----

@@ -8,6 +8,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -269,6 +270,70 @@ void UScenecapsWorldPartitionIntegration::SetDataLayersRuntimeState(
                 Manager->SetDataLayerInstanceRuntimeState(const_cast<UDataLayerInstance*>(Instance), bActivate ? EDataLayerRuntimeState::Activated : EDataLayerRuntimeState::Unloaded);
             }
         }
+    }
+}
+
+EDataLayerRuntimeState UScenecapsWorldPartitionIntegration::GetDataLayerRuntimeStateSafe(
+    UWorld* World,
+    UDataLayerAsset* DataLayer)
+{
+    // 仅使用 Game 目标可用的 DataLayerManager / Instance 运行时 API，
+    // 任一环节缺失时返回 Unloaded 作为安全 fallback。
+    if (!World || !DataLayer) return EDataLayerRuntimeState::Unloaded;
+
+    UDataLayerManager* Manager = UDataLayerManager::GetDataLayerManager(World);
+    if (!Manager) return EDataLayerRuntimeState::Unloaded;
+
+    const UDataLayerInstance* Instance = Manager->GetDataLayerInstanceFromAsset(DataLayer);
+    if (!Instance) return EDataLayerRuntimeState::Unloaded;
+
+    return Manager->GetDataLayerInstanceRuntimeState(Instance);
+}
+
+void UScenecapsWorldPartitionIntegration::ActivateDataLayersByDistance(
+    UWorld* World,
+    const TArray<UDataLayerAsset*>& DataLayers,
+    const FVector& ReferencePoint,
+    float Radius,
+    bool bActivate)
+{
+    if (!World || DataLayers.Num() == 0) return;
+
+    UDataLayerManager* Manager = UDataLayerManager::GetDataLayerManager(World);
+    if (!Manager)
+    {
+        UE_LOG(LogScenecaps, Warning,
+            TEXT("[Scenecaps.WP] ActivateDataLayersByDistance skipped: no DataLayerManager."));
+        return;
+    }
+
+    const float RadiusSq = FMath::Square(FMath::Max(0.f, Radius));
+
+    for (UDataLayerAsset* DataLayer : DataLayers)
+    {
+        if (!DataLayer) continue;
+
+        const UDataLayerInstance* Instance = Manager->GetDataLayerInstanceFromAsset(DataLayer);
+        if (!Instance) continue;
+
+        // Game 目标下只有挂在 WorldPartition 运行时 Cell 上的 Actor 能报告 Data Layer
+        // （AActor::ContainsDataLayer 的非编辑器 fallback），因此这里按归属 Actor 判定距离。
+        bool bHasActorInRange = false;
+        for (TActorIterator<AActor> It(World); It; ++It)
+        {
+            AActor* Actor = *It;
+            if (!IsValid(Actor) || !Actor->ContainsDataLayer(DataLayer)) continue;
+            if (FVector::DistSquared(Actor->GetActorLocation(), ReferencePoint) <= RadiusSq)
+            {
+                bHasActorInRange = true;
+                break;
+            }
+        }
+
+        if (!bHasActorInRange) continue;
+
+        Manager->SetDataLayerInstanceRuntimeState(
+            Instance, bActivate ? EDataLayerRuntimeState::Activated : EDataLayerRuntimeState::Unloaded);
     }
 }
 

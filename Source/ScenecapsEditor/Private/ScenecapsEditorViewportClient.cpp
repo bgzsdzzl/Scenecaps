@@ -8,6 +8,7 @@
 #include "CollisionQueryParams.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ScenecapsAsset.h"
+#include "ScenecapsViewportConfig.h"
 
 FScenecapsEditorViewportClient::FScenecapsEditorViewportClient(
     FPreviewScene* InPreviewScene,
@@ -31,6 +32,27 @@ FScenecapsEditorViewportClient::FScenecapsEditorViewportClient(
     DrawHelper.GridColorMinor = FColor(35, 35, 35);
 
     SetRealtime(false);
+
+    // HDRI 曝光锁定：通过引擎 ViewModifier 注入手动曝光后处理覆盖。
+    // 直接读取 config CDO；取消勾选或 HDRI 失效时不再注入，视口自动恢复原有曝光。
+    ViewModifiers.AddLambda([](FEditorViewportViewModifierParams& Params)
+    {
+        const UScenecapsViewportSettings* Settings = GetMutableDefault<UScenecapsViewportSettings>();
+        if (!Settings || !Settings->bLockExposureForHDRI || !Settings->bEnableHDRISkybox
+            || Settings->HDRISkyboxTexture.IsNull() || Settings->HDRISkyboxIntensity <= 0.f)
+        {
+            return;
+        }
+
+        FPostProcessSettings LockedExposure;
+        LockedExposure.bOverride_AutoExposureMethod = true;
+        LockedExposure.AutoExposureMethod = AEM_Manual;
+        LockedExposure.bOverride_AutoExposureBias = true;
+        LockedExposure.AutoExposureBias = 0.0f; // 手动曝光下锁定 EV100 补偿
+        LockedExposure.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+        LockedExposure.AutoExposureApplyPhysicalCameraExposure = false;
+        Params.AddPostProcessBlend(LockedExposure, 1.0f);
+    });
 
     // SkyLighting 保持引擎默认的 ON（只影响 IBL），可见天空由天空球控制，不在运行时翻转此 flag
 

@@ -5,11 +5,11 @@
 #include "Engine/World.h"
 #include "ScenecapsModifierManager.h"
 
-#if WITH_EDITOR
+// Data Layer 的查询/状态切换 API 在 Game 目标同样可用（BlueprintCallable/ENGINE_API），
+// 因此这些头文件不能放在 WITH_EDITOR 内；仅编辑器专属的 Actor 打层操作单独条件编译。
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
-#endif
 
 AScenecapsActor::AScenecapsActor()
 {
@@ -22,7 +22,6 @@ AScenecapsActor::AScenecapsActor()
 }
 
 // ---------- Data Layer helpers ----------
-#if WITH_EDITOR
 
 void AScenecapsActor::EnsureDataLayerCached()
 {
@@ -31,8 +30,6 @@ void AScenecapsActor::EnsureDataLayerCached()
         CachedDataLayerAsset = TargetDataLayer.LoadSynchronous();
     }
 }
-
-#endif
 
 // ---------- Rebuild / Clear ----------
 
@@ -43,10 +40,8 @@ void AScenecapsActor::Rebuild()
 #endif
 
     Clear();
-#if WITH_EDITOR
     EnsureDataLayerCached();
     if (ShouldDeferRebuild()) return;
-#endif
 
     UScenecapsAsset* Asset = CollectionAsset.LoadSynchronous();
     if (!Asset) return;
@@ -163,9 +158,9 @@ void AScenecapsActor::PostDuplicate(bool bDuplicateForPIE)
 void AScenecapsActor::BeginPlay()
 {
     Super::BeginPlay();
-#if WITH_EDITOR
     EnsureDataLayerCached();
 
+#if WITH_EDITOR
     if (bSpawnOnDataLayerLoaded && !TargetDataLayer.IsNull())
     {
         SetActorTickEnabled(true);
@@ -176,8 +171,22 @@ void AScenecapsActor::BeginPlay()
         Rebuild();
     }
 #else
-    // Game 目标同样需要生成集合（运行时动态放置的 Actor 没有编辑器预生成的对象）
-    Rebuild();
+    // Game 目标：按 Data Layer 状态决定是否生成，避免“先生成再清除”造成闪烁
+    if (bSpawnOnDataLayerLoaded && !TargetDataLayer.IsNull())
+    {
+        SetActorTickEnabled(true);
+        bRuntimeDataLayerStateInitialized = true;
+        bLastRuntimeDataLayerActive = IsTargetDataLayerActive();
+        if (bLastRuntimeDataLayerActive)
+        {
+            Rebuild();
+        }
+    }
+    else
+    {
+        // 未绑定 Data Layer 或无需等待时，与编辑器路径一致直接生成集合
+        Rebuild();
+    }
 #endif
 }
 
@@ -190,14 +199,31 @@ void AScenecapsActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void AScenecapsActor::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-#if WITH_EDITOR
     if (!bSpawnOnDataLayerLoaded || TargetDataLayer.IsNull()) return;
 
+#if WITH_EDITOR
+    // 编辑器保持既有行为：以“是否已生成 Actor”作为判定依据
     const bool bActive = IsTargetDataLayerActive();
     const bool bExists = SpawnedActors.Num() > 0;
 
     if (bActive && !bExists) Rebuild();
     else if (!bActive && bExists) Clear();
+#else
+    // Game：显式记录上次应用的状态，仅在状态变化时触发，避免每帧重复 Rebuild/Clear
+    const bool bActive = IsTargetDataLayerActive();
+    if (!bRuntimeDataLayerStateInitialized || bActive != bLastRuntimeDataLayerActive)
+    {
+        bRuntimeDataLayerStateInitialized = true;
+        bLastRuntimeDataLayerActive = bActive;
+        if (bActive)
+        {
+            Rebuild();
+        }
+        else
+        {
+            Clear();
+        }
+    }
 #endif
 }
 #if WITH_EDITOR
@@ -224,8 +250,6 @@ void AScenecapsActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
     }
 }
 #endif
-
-#if WITH_EDITOR
 
 // ---------- WP state query ----------
 
@@ -309,6 +333,23 @@ void AScenecapsActor::SetDataLayerActive(bool bActive)
         }
     }
 }
+
+bool AScenecapsActor::IsTargetDataLayerActiveRuntime() const
+{
+    return IsTargetDataLayerActive();
+}
+
+void AScenecapsActor::SetTargetDataLayerRuntimeState(bool bActivate)
+{
+    SetDataLayerActive(bActivate);
+}
+
+FText AScenecapsActor::GetTargetDataLayerStatusTextRuntime() const
+{
+    return GetDataLayerStatusText();
+}
+
+#if WITH_EDITOR
 
 void AScenecapsActor::ApplyDataLayerToActor(AActor* Actor, UDataLayerAsset* LayerAsset) const
 {

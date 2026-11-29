@@ -32,7 +32,11 @@ public class ScenecapsEditor : ModuleRules
             "LevelEditor", 
             "AppFramework", 
             "InputCore", 
-            "ContentBrowser"
+            "ContentBrowser",
+            "PythonScriptPlugin",
+            "EditorScriptingUtilities",
+            "Kismet",
+            "Json"
         });
     }
 }

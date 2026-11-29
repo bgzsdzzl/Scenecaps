@@ -1,6 +1,6 @@
 # Scenecaps / 场景胶囊
 
-> 当前版本：**1.0.2**（正式版） · Unreal Engine 5.8+
+> 当前版本：**1.1.0**（正式版） · Unreal Engine 5.8+
 
 面向 Unreal Engine 5.8+ 的非破坏性场景集合与关卡组装插件。
 
@@ -35,6 +35,12 @@ Scenecaps 以「场景集合资产」为核心，将关卡中的多个对象组�
 | 快照记录器 / Snapshot Recorder | 捕获关卡对象为场景集合 |
 | Actor 池 / Actor Pool | 运行时对象复用 |
 | HDRI 天空盒预览 | 资产编辑器视口手动选择 HDRI 后启用，默认关闭 |
+| 变体继承 / 组合 | 变体可继承父变体，稀疏覆盖叠加 |
+| 分帧 / 异步生成 | 大批量条目按帧生成，带完成事件与取消 |
+| 运行时 Data Layer 流式 | Game 目标按距离激活集合分块 |
+| 资产 Diff / Merge | 结构化对比与合并场景集合资产 |
+| 编辑器内教程 | 首次打开自动弹出引导页 |
+| Python API | `unreal.ScenecapsPythonLibrary` 脚本化建集合 / 生成 |
 
 > [!NOTE]
 > Data Layer 的加载状态触发重建目前仅在编辑器中生效。Game 目标尚未提供等价的运行时 Data Layer 处理，运行时需通过显式调用触发重建。
@@ -101,7 +107,8 @@ Source/
 | [Pull Request 流程](docs/PR_PROCESS.md) | 分支、提交、审核与合并 |
 | [生成式 AI 使用方针](docs/AI_USAGE_POLICY.md) | AI 使用披露与审查 |
 | [AI Agent 使用指南](docs/AI_AGENTS_GUIDE.md) | Agent 行为边界与日志 |
-| [版本文档（1.0.2）](docs/Version/1.0.2/README.md) | 该版本的 API、ABI、教程与使用说明 |
+| [版本文档（1.1.0）](docs/Version/1.1.0/README.md) | 该版本的 API、ABI、教程与使用说明 |
+| [版本文档（1.0.2）](docs/Version/1.0.2/README.md) | 修复 HDRI 天空盒与白闪的版本文档 |
 | [版本文档（1.0.1）](docs/Version/1.0.1/README.md) | 修复资产拖入关卡失效的版本文档 |
 | [版本文档（1.0.0）](docs/Version/1.0.0/README.md) | 首个正式发布版本的 API、ABI、教程与使用说明 |
 | [行为准则](CODE_OF_CONDUCT.md) | 协作行为标准 |

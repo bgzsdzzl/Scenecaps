@@ -59,14 +59,13 @@ public:
     FName ActiveVariant = NAME_None;
 
 // ---------- World Partition ----------
-#if WITH_EDITORONLY_DATA
+    // 运行时也需要持有 Data Layer 引用，因此不能放在 WITH_EDITORONLY_DATA 中
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Collection|World Partition")
     TSoftObjectPtr<UDataLayerAsset> TargetDataLayer;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Collection|World Partition",
         meta = (EditCondition = "TargetDataLayer != nullptr"))
     bool bSpawnOnDataLayerLoaded = false;
-#endif
 
     // ---------- Modifiers ----------
 
@@ -113,8 +112,7 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Scene Collection|Variants")
     void SetActiveVariant(FName InVariant, bool bRebuildImmediately = true);
 
-/** 获取当前 Data Layer 资产 */
-#if WITH_EDITOR
+    /** 获取当前 Data Layer 资产 */
     UFUNCTION(BlueprintPure, Category = "Scene Collection|World Partition")
     UDataLayerAsset* GetTargetDataLayer() const;
 
@@ -129,7 +127,18 @@ public:
     /** 获取 Data Layer 状态文本 */
     UFUNCTION(BlueprintPure, Category = "Scene Collection|World Partition")
     FText GetDataLayerStatusText() const;
-#endif
+
+    /** 目标 Data Layer 是否处于激活状态（Game 目标可用） */
+    UFUNCTION(BlueprintPure, Category = "Scene Collection|World Partition")
+    bool IsTargetDataLayerActiveRuntime() const;
+
+    /** 切换目标 Data Layer 的运行时状态（Game 目标可用） */
+    UFUNCTION(BlueprintCallable, Category = "Scene Collection|World Partition")
+    void SetTargetDataLayerRuntimeState(bool bActivate);
+
+    /** 目标 Data Layer 的运行时状态文本（Game 目标可用） */
+    UFUNCTION(BlueprintPure, Category = "Scene Collection|World Partition")
+    FText GetTargetDataLayerStatusTextRuntime() const;
 
     /** 获取所有已生成 Actor 的引用（用于运行时进一步操作） */
     UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Scene Collection")
@@ -176,13 +185,18 @@ private:
     UPROPERTY(VisibleAnywhere, Category = "Scene Collection")
     TObjectPtr<USceneComponent> SceneRoot;
 
-#if WITH_EDITORONLY_DATA
     UPROPERTY(Transient)
     TObjectPtr<UDataLayerAsset> CachedDataLayerAsset;
 
     void EnsureDataLayerCached();
     bool ShouldDeferRebuild() const;
     bool IsTargetDataLayerActive() const;
+
+    /** 运行时 Data Layer 状态跟踪，避免状态未变化时 Tick 每帧重复 Rebuild/Clear */
+    bool bRuntimeDataLayerStateInitialized = false;
+    bool bLastRuntimeDataLayerActive = false;
+
+#if WITH_EDITOR
     void ApplyDataLayerToActor(AActor* Actor, UDataLayerAsset* LayerAsset) const;
     void RemoveDataLayerFromActor(AActor* Actor, UDataLayerAsset* LayerAsset) const;
 #endif

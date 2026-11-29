@@ -61,54 +61,126 @@ const FScenecapsEntryOverride* UScenecapsAsset::FindOverride(
         [&](const FScenecapsEntryOverride& O) { return O.EntryId == EntryId; });
 }
 
+/** 把一条稀疏覆盖写入目标条目；只写 bOverrideXxx 打开的字段。 */
+static void ApplyEntryOverride(const FScenecapsEntryOverride& Override, FScenecapsEntry& InOutEntry)
+{
+    if (Override.bOverrideVisible)
+    {
+        InOutEntry.bVisible = Override.bVisible;
+    }
+    if (Override.bOverrideTransform)
+    {
+        InOutEntry.RelativeTransform = Override.RelativeTransform;
+    }
+    if (Override.bOverrideMaterial)
+    {
+        InOutEntry.MaterialOverride = Override.MaterialOverride;
+        InOutEntry.MaterialSlotIndex = Override.MaterialSlotIndex;
+    }
+    // ---- 新增：自定义参数覆盖 ----
+    if (Override.bOverrideFloatParams)
+    {
+        InOutEntry.FloatParams = Override.FloatParams;
+    }
+    if (Override.bOverrideVectorParams)
+    {
+        InOutEntry.VectorParams = Override.VectorParams;
+    }
+    if (Override.bOverrideColorParams)
+    {
+        InOutEntry.ColorParams = Override.ColorParams;
+    }
+    if (Override.bOverrideBoolParams)
+    {
+        InOutEntry.BoolParams = Override.BoolParams;
+    }
+    // ---- 新增：程序化参数覆盖 ----
+    if (Override.bOverrideProceduralParams)
+    {
+        InOutEntry.ProceduralParams = Override.ProceduralParams;
+    }
+}
+
 FScenecapsEntry UScenecapsAsset::ApplyVariantToEntry(
     const FScenecapsEntry& BaseEntry, FName VariantName) const
 {
-    const FScenecapsVariant* Variant = FindVariant(VariantName);
-    if (!Variant) return BaseEntry;
-
-    const FScenecapsEntryOverride* Override = FindOverride(*Variant, BaseEntry.EntryId);
-    if (!Override) return BaseEntry;
-
     FScenecapsEntry Result = BaseEntry;
 
-    if (Override->bOverrideVisible)
+    const FScenecapsVariant* Variant = FindVariant(VariantName);
+    if (!Variant) return Result;
+
+    // 递归顺序：父 -> 子。每条 override 都是稀疏的，因此子只覆盖自己打开的字段，
+    // 父未覆盖的字段自然保留 Base，实现"稀疏继承 + 子覆盖父"。
+    TSet<FName> Visited;
+    TFunction<void(const FScenecapsVariant&)> ApplyRecursive =
+        [&](const FScenecapsVariant& Current)
+        {
+            if (Visited.Contains(Current.Name))
+            {
+                UE_LOG(LogScenecaps, Warning,
+                    TEXT("Circular variant inheritance detected at '%s', skipping to avoid infinite recursion."),
+                    *Current.Name.ToString());
+                return;
+            }
+            Visited.Add(Current.Name);
+
+            if (!Current.ParentVariant.IsNone())
+            {
+                if (const FScenecapsVariant* Parent = FindVariant(Current.ParentVariant))
+                {
+                    ApplyRecursive(*Parent);
+                }
+                else
+                {
+                    UE_LOG(LogScenecaps, Warning,
+                        TEXT("Variant '%s' references missing parent '%s'; inheritance chain stops here."),
+                        *Current.Name.ToString(), *Current.ParentVariant.ToString());
+                }
+            }
+
+            if (const FScenecapsEntryOverride* Override = FindOverride(Current, Result.EntryId))
+            {
+                ApplyEntryOverride(*Override, Result);
+            }
+        };
+
+    ApplyRecursive(*Variant);
+    return Result;
+}
+
+TArray<FName> UScenecapsAsset::GetVariantChain(FName VariantName) const
+{
+    TArray<FName> Chain;
+    if (VariantName.IsNone()) return Chain;
+
+    TSet<FName> Visited;
+    FName Current = VariantName;
+    while (!Current.IsNone())
     {
-        Result.bVisible = Override->bVisible;
-    }
-    if (Override->bOverrideTransform)
-    {
-        Result.RelativeTransform = Override->RelativeTransform;
-    }
-    if (Override->bOverrideMaterial)
-    {
-        Result.MaterialOverride = Override->MaterialOverride;
-        Result.MaterialSlotIndex = Override->MaterialSlotIndex;
-    }
-    // ---- 新增：自定义参数覆盖 ----
-    if (Override->bOverrideFloatParams)
-    {
-        Result.FloatParams = Override->FloatParams;
-    }
-    if (Override->bOverrideVectorParams)
-    {
-        Result.VectorParams = Override->VectorParams;
-    }
-    if (Override->bOverrideColorParams)
-    {
-        Result.ColorParams = Override->ColorParams;
-    }
-    if (Override->bOverrideBoolParams)
-    {
-        Result.BoolParams = Override->BoolParams;
-    }
-    // ---- 新增：程序化参数覆盖 ----
-    if (Override->bOverrideProceduralParams)
-    {
-        Result.ProceduralParams = Override->ProceduralParams;
+        if (Visited.Contains(Current))
+        {
+            UE_LOG(LogScenecaps, Warning,
+                TEXT("Circular variant inheritance detected while building chain at '%s'."),
+                *Current.ToString());
+            break;
+        }
+        Visited.Add(Current);
+
+        const FScenecapsVariant* Variant = FindVariant(Current);
+        if (!Variant) break;
+
+        Chain.Add(Current);
+        Current = Variant->ParentVariant;
     }
 
-    return Result;
+    // Chain 当前是"自身 -> 根"，翻转为"根 -> 自身"
+    TArray<FName> RootToSelf;
+    RootToSelf.SetNum(Chain.Num());
+    for (int32 i = 0; i < Chain.Num(); ++i)
+    {
+        RootToSelf[Chain.Num() - 1 - i] = Chain[i];
+    }
+    return RootToSelf;
 }
 
 // ---- 新增：变体插值实现 ----
@@ -292,11 +364,10 @@ TArray<AActor*> UScenecapsAsset::SpawnCollectionEx(UObject* WorldContextObject, 
         ~FRecursionGuard() { GRecursionStack.Pop(); }
     } RecursionGuard;
 
-    AActor* WorldContextActor = Cast<AActor>(WorldContextObject);
-
     TMap<FGuid, AActor*> IdToActor;
     TSet<FGuid>          Processed;
 
+    // 单条目生成抽到 SpawnSingleEntry，递归只负责遍历父子关系；分帧生成复用同一个函数。
     TFunction<void(const FScenecapsEntry&, const FTransform&, bool)> SpawnEntry =
         [&](const FScenecapsEntry& BaseEntry, const FTransform& ParentWorld, bool bParentSkipped)
         {
@@ -306,79 +377,23 @@ TArray<AActor*> UScenecapsAsset::SpawnCollectionEx(UObject* WorldContextObject, 
             }
             Processed.Add(BaseEntry.EntryId);
 
-            // ★ 变体应用：所有下游都基于实际使用的 Entry
-            const FScenecapsEntry Entry = ApplyVariantToEntry(BaseEntry, VariantName);
+            TMap<FGuid, AActor*> EntryActors;
+            TArray<AActor*> NewActors = SpawnSingleEntry(
+                World, WorldContextObject, BaseEntry, ParentWorld,
+                VariantName, bIncludeHidden, bParentSkipped, EntryActors);
 
+            SpawnedActors.Append(NewActors);
+            for (const TPair<FGuid, AActor*>& Pair : EntryActors)
+            {
+                IdToActor.Add(Pair.Key, Pair.Value);
+                OutEntryToActor.Add(Pair.Key, Pair.Value);
+            }
+
+            // 计算子条目使用的世界变换与可见性（与 SpawnSingleEntry 内部规则一致）
+            const FScenecapsEntry Entry = ApplyVariantToEntry(BaseEntry, VariantName);
             // UE 的 FTransform 组合语义：A*B = 先 A 后 B，因此局部变换必须写在父变换左侧
             const FTransform FinalWorld = Entry.RelativeTransform * ParentWorld;
             const bool bShouldSpawn = (Entry.bVisible || bIncludeHidden) && !bParentSkipped;
-
-            if (bShouldSpawn && !Entry.Asset.IsNull())
-            {
-                if (UObject* Loaded = Entry.Asset.LoadSynchronous())
-                {
-                    IScenecapsEntryHandler* Handler =
-                        FScenecapsEntryRegistry::Get().FindHandlerForAsset(Loaded);
-
-                    if (Handler)
-                    {
-                        // 程序化条目一次生成多个实例；该函数内部已叠加条目相对变换与父级世界变换
-                        TArray<FTransform> InstanceTransforms;
-                        if (Entry.ProceduralParams.IsValid())
-                        {
-                            InstanceTransforms = GenerateProceduralTransforms(BaseEntry, ParentWorld, VariantName);
-                        }
-                        if (InstanceTransforms.Num() == 0)
-                        {
-                            InstanceTransforms.Add(FinalWorld);
-                        }
-
-                        for (int32 InstanceIdx = 0; InstanceIdx < InstanceTransforms.Num(); ++InstanceIdx)
-                        {
-                            FScenecapsSpawnContext Context;
-                            Context.World = World;
-                            Context.EntryId = BaseEntry.EntryId;
-                            Context.Transform = InstanceTransforms[InstanceIdx];
-                            Context.bIsPreview = false;
-                            Context.bIncludeHidden = bIncludeHidden;
-
-                            Context.DecalSize = Entry.DecalSize;
-                            Context.bOverrideMobility = Entry.bOverrideMobility;
-                            Context.Mobility = Entry.Mobility;
-                            Context.bOverrideCollision = Entry.bOverrideCollision;
-                            Context.CollisionEnabled = Entry.CollisionEnabled;
-                            Context.bOverrideCastShadow = Entry.bOverrideCastShadow;
-                            Context.bCastShadow = Entry.bCastShadow;
-
-                            Context.MaterialOverride = Entry.MaterialOverride.LoadSynchronous();
-                            Context.MaterialSlotIndex = Entry.MaterialSlotIndex;
-
-                            Context.FloatParams = Entry.FloatParams;
-                            Context.VectorParams = Entry.VectorParams;
-                            Context.ColorParams = Entry.ColorParams;
-                            Context.BoolParams = Entry.BoolParams;
-
-                            if (AActor* Spawned = Handler->SpawnActor(Context, Loaded))
-                            {
-                                // 只把首个实例登记为条目的代表 Actor，用于父子挂接与插值映射
-                                if (InstanceIdx == 0 && WorldContextActor && BaseEntry.ParentId == RootId)
-                                {
-                                    Spawned->AttachToActor(
-                                        WorldContextActor,
-                                        FAttachmentTransformRules::KeepWorldTransform);
-                                }
-
-                                SpawnedActors.Add(Spawned);
-                                if (InstanceIdx == 0)
-                                {
-                                    IdToActor.Add(BaseEntry.EntryId, Spawned);
-                                    OutEntryToActor.Add(BaseEntry.EntryId, Spawned);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
 
             for (const FScenecapsEntry& Child : Entries)
             {
@@ -412,6 +427,97 @@ TArray<AActor*> UScenecapsAsset::SpawnCollectionEx(UObject* WorldContextObject, 
         if (ChildPtr && ParentPtr && *ChildPtr && *ParentPtr && *ChildPtr != *ParentPtr)
         {
             (*ChildPtr)->AttachToActor(*ParentPtr, FAttachmentTransformRules::KeepWorldTransform);
+        }
+    }
+
+    return SpawnedActors;
+}
+
+TArray<AActor*> UScenecapsAsset::SpawnSingleEntry(
+    UWorld* World,
+    UObject* WorldContextObject,
+    const FScenecapsEntry& BaseEntry,
+    const FTransform& ParentWorld,
+    FName VariantName,
+    bool bIncludeHidden,
+    bool bParentSkipped,
+    TMap<FGuid, AActor*>& OutEntryToActor)
+{
+    TArray<AActor*> SpawnedActors;
+    if (!World) return SpawnedActors;
+
+    // ★ 变体应用：所有下游都基于实际使用的 Entry
+    const FScenecapsEntry Entry = ApplyVariantToEntry(BaseEntry, VariantName);
+
+    // UE 的 FTransform 组合语义：A*B = 先 A 后 B，因此局部变换必须写在父变换左侧
+    const FTransform FinalWorld = Entry.RelativeTransform * ParentWorld;
+    const bool bShouldSpawn = (Entry.bVisible || bIncludeHidden) && !bParentSkipped;
+
+    if (bShouldSpawn && !Entry.Asset.IsNull())
+    {
+        if (UObject* Loaded = Entry.Asset.LoadSynchronous())
+        {
+            IScenecapsEntryHandler* Handler =
+                FScenecapsEntryRegistry::Get().FindHandlerForAsset(Loaded);
+
+            if (Handler)
+            {
+                // 程序化条目一次生成多个实例；该函数内部已叠加条目相对变换与父级世界变换
+                TArray<FTransform> InstanceTransforms;
+                if (Entry.ProceduralParams.IsValid())
+                {
+                    InstanceTransforms = GenerateProceduralTransforms(BaseEntry, ParentWorld, VariantName);
+                }
+                if (InstanceTransforms.Num() == 0)
+                {
+                    InstanceTransforms.Add(FinalWorld);
+                }
+
+                AActor* WorldContextActor = Cast<AActor>(WorldContextObject);
+
+                for (int32 InstanceIdx = 0; InstanceIdx < InstanceTransforms.Num(); ++InstanceIdx)
+                {
+                    FScenecapsSpawnContext Context;
+                    Context.World = World;
+                    Context.EntryId = BaseEntry.EntryId;
+                    Context.Transform = InstanceTransforms[InstanceIdx];
+                    Context.bIsPreview = false;
+                    Context.bIncludeHidden = bIncludeHidden;
+
+                    Context.DecalSize = Entry.DecalSize;
+                    Context.bOverrideMobility = Entry.bOverrideMobility;
+                    Context.Mobility = Entry.Mobility;
+                    Context.bOverrideCollision = Entry.bOverrideCollision;
+                    Context.CollisionEnabled = Entry.CollisionEnabled;
+                    Context.bOverrideCastShadow = Entry.bOverrideCastShadow;
+                    Context.bCastShadow = Entry.bCastShadow;
+
+                    Context.MaterialOverride = Entry.MaterialOverride.LoadSynchronous();
+                    Context.MaterialSlotIndex = Entry.MaterialSlotIndex;
+
+                    Context.FloatParams = Entry.FloatParams;
+                    Context.VectorParams = Entry.VectorParams;
+                    Context.ColorParams = Entry.ColorParams;
+                    Context.BoolParams = Entry.BoolParams;
+
+                    if (AActor* Spawned = Handler->SpawnActor(Context, Loaded))
+                    {
+                        // 只把首个实例登记为条目的代表 Actor，用于父子挂接与插值映射
+                        if (InstanceIdx == 0 && WorldContextActor && BaseEntry.ParentId == RootId)
+                        {
+                            Spawned->AttachToActor(
+                                WorldContextActor,
+                                FAttachmentTransformRules::KeepWorldTransform);
+                        }
+
+                        SpawnedActors.Add(Spawned);
+                        if (InstanceIdx == 0)
+                        {
+                            OutEntryToActor.Add(BaseEntry.EntryId, Spawned);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -881,13 +987,23 @@ AActor* ContainerActor = World->SpawnActor<AActor>();
         HISM->RegisterComponentWithWorld(World);
         HISM->AttachToComponent(Root, FAttachmentTransformRules::KeepRelativeTransform);
 
-        // UE 5.8 的 HISM 没有组件级 LOD 数量/屏幕尺寸 API，LOD 由 StaticMesh 的 LOD 组决定
-        if (NumLODs > 0 || LODScreenSize > 0.0f)
-        {
-            UE_LOG(LogScenecaps, Verbose,
-                TEXT("HISM LOD overrides are not available in UE 5.8 (NumLODs=%d, ScreenSize=%.2f); using mesh LOD settings."),
-                NumLODs, LODScreenSize);
-        }
+        // UE 5.8 的 HISM 没有组件级 SetNumLODs / SetLODScreenSize；LOD 本身仍由 StaticMesh 的 LOD 组决定。
+        // 这里把参数映射为引擎真实存在的剔除距离 / LOD 距离缩放（ISM 公开 API，HISM 继承）：
+        //  - NumLODs 越大 => 代表越粗糙的远景 HLOD：剔除距离越远（每级约 100 m），LOD 切换越早。
+        //  - LODScreenSize 为切换屏幕尺寸阈值 (0,1]。引擎内部屏幕尺寸缩放 = 1 / InstanceLODDistanceScale，
+        //    较小的 InstanceLODDistanceScale 会让阈值变大、切换提前，因此直接用作 LODDistanceScale。
+        const int32 ClampedLODCount = FMath::Clamp(NumLODs, 1, 32);
+        const float ClampedScreenSize = FMath::Clamp(LODScreenSize, 0.01f, 1.0f);
+
+        // 结束剔除距离：每级约 100 m；起始距离为 80%，形成淡出过渡带
+        const int32 EndCullDistance = ClampedLODCount * 10000;
+        const int32 StartCullDistance = FMath::RoundToInt(EndCullDistance * 0.8f);
+        HISM->SetCullDistances(StartCullDistance, EndCullDistance);
+
+        // NumLODs 越大 => scale 越小 => 越早切到粗 LOD
+        const float LODDistanceScale = FMath::Clamp(
+            ClampedScreenSize * (3.0f / static_cast<float>(ClampedLODCount)), 0.05f, 10.0f);
+        HISM->SetLODDistanceScale(LODDistanceScale);
 
         // 预留引擎上限的槽位，变体过渡可直接写入任意插值参数
         HISM->SetNumCustomDataFloats(36);

@@ -183,6 +183,19 @@ public:
         meta = (ClampMin = "0.0", UIMin = "0.0"))
     float HDRISkyboxIntensity = 1.0f;
 
+    /** HDRI 背景旋转（度）。映射到 M_SkyBox 的 CubemapRotation（引擎语义：度数 / 360） */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render|HDRI Skybox", config,
+        meta = (ClampMin = "-360.0", ClampMax = "360.0", UIMin = "-360.0", UIMax = "360.0"))
+    float HDRISkyboxRotation = 0.0f;
+
+    /** HDRI 生效时锁定视口自动曝光，避免 HDRI 亮度导致曝光漂移 */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render|HDRI Skybox", config)
+    bool bLockExposureForHDRI = true;
+
+    /** 是否让 HDRI 同时作为反射/IBL 来源（关闭时仅作为可见背景） */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render|HDRI Skybox", config)
+    bool bShowSkySphereInReflection = true;
+
     // ---- Camera ----
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera", config)
@@ -211,6 +224,12 @@ UPROPERTY(EditAnywhere, config, Category = "Camera")
 
 UPROPERTY(EditAnywhere, config, Category = "Toolbar")
     TArray<FScenecapsViewportToolbarButton> CustomToolbarButtons;
+
+    // ---- Onboarding（初次使用引导）----
+
+    // 首次启动编辑器时是否自动显示「Scenecaps 使用教程」；用户勾选「不再显示」后会写回 false。
+    UPROPERTY(EditAnywhere, config, Category = "Onboarding")
+    bool bShowOnboardingOnOpen = true;
 
     // ---- Advanced ----
 
