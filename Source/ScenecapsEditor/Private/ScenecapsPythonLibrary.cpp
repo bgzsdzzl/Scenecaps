@@ -108,7 +108,8 @@ bool UScenecapsPythonLibrary::AddEntryFromAsset(UScenecapsAsset* Asset, UObject*
     FScenecapsEntry Entry;
     Entry.EntryId = FGuid::NewGuid();
     Entry.Asset = FSoftObjectPath(EntryAsset);
-    Entry.ParentId = ParentId;
+    // 未提供有效父级时挂到资产根节点，避免条目脱离层级树
+    Entry.ParentId = ParentId.IsValid() ? ParentId : Asset->RootId;
     Entry.RelativeTransform = RelativeTransform;
     Entry.DisplayName = DisplayName.ToString();
 

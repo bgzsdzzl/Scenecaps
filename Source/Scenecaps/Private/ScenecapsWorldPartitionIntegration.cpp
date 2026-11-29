@@ -309,6 +309,10 @@ void UScenecapsWorldPartitionIntegration::ActivateDataLayersByDistance(
 
     const float RadiusSq = FMath::Square(FMath::Max(0.f, Radius));
 
+    // 引擎的 DataLayerInstance 不提供位置信息，层距离只能用当前已加载的归属 Actor 估算。
+    // 层完全未加载时没有任何归属 Actor，距离"未知/远"，用哨兵值标记且不参与半径比较。
+    constexpr float UnknownLayerDistanceSq = MAX_flt;
+
     for (UDataLayerAsset* DataLayer : DataLayers)
     {
         if (!DataLayer) continue;
@@ -317,23 +321,35 @@ void UScenecapsWorldPartitionIntegration::ActivateDataLayersByDistance(
         if (!Instance) continue;
 
         // Game 目标下只有挂在 WorldPartition 运行时 Cell 上的 Actor 能报告 Data Layer
-        // （AActor::ContainsDataLayer 的非编辑器 fallback），因此这里按归属 Actor 判定距离。
-        bool bHasActorInRange = false;
+        // （AActor::ContainsDataLayer 的非编辑器 fallback），因此取最近的归属 Actor 作为层距离。
+        bool bHasLoadedActor = false;
+        float LayerDistanceSq = UnknownLayerDistanceSq;
         for (TActorIterator<AActor> It(World); It; ++It)
         {
             AActor* Actor = *It;
             if (!IsValid(Actor) || !Actor->ContainsDataLayer(DataLayer)) continue;
-            if (FVector::DistSquared(Actor->GetActorLocation(), ReferencePoint) <= RadiusSq)
+
+            const float DistanceSq = FVector::DistSquared(Actor->GetActorLocation(), ReferencePoint);
+            if (!bHasLoadedActor || DistanceSq < LayerDistanceSq)
             {
-                bHasActorInRange = true;
-                break;
+                LayerDistanceSq = DistanceSq;
+                bHasLoadedActor = true;
             }
         }
 
-        if (!bHasActorInRange) continue;
+        // 状态决策策略（关键：每个层都必须应用一次状态，不再因无 Actor 或 Actor 不在半径内而跳过）：
+        //  - bActivate=false：请求卸载，无论层是否已加载、Actor 是否在半径内都设为 Unloaded（幂等）。
+        //  - bActivate=true 且层未加载（距离未知）：设为 Activated，否则未加载层永远没有 Actor 可供判定，
+        //    也就永远无法被加载。
+        //  - bActivate=true 且最近 Actor 在半径内：设为 Activated，保持该层加载。
+        //  - bActivate=true 且最近 Actor 已离开半径：设为 Unloaded，使远离参考点的层可以被流送卸载。
+        EDataLayerRuntimeState TargetState = EDataLayerRuntimeState::Unloaded;
+        if (bActivate && (!bHasLoadedActor || LayerDistanceSq <= RadiusSq))
+        {
+            TargetState = EDataLayerRuntimeState::Activated;
+        }
 
-        Manager->SetDataLayerInstanceRuntimeState(
-            Instance, bActivate ? EDataLayerRuntimeState::Activated : EDataLayerRuntimeState::Unloaded);
+        Manager->SetDataLayerInstanceRuntimeState(Instance, TargetState);
     }
 }
 

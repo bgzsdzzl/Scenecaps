@@ -130,7 +130,8 @@ public:
 
     /**
      * 按参考点半径批量切换 Data Layer 运行时状态。
-     * 仅对“有归属 Actor 落在半径内”的层生效，避免每帧无条件重设状态。
+     * 层距离以最近的已加载归属 Actor 估算；层未加载（无 Actor）时距离视为未知，按请求状态激活。
+     * 每个层都会应用一次状态，不会因无 Actor 或 Actor 不在半径内而跳过更新。
      */
     UFUNCTION(BlueprintCallable, Category = "Scenecaps|World Partition")
     static void ActivateDataLayersByDistance(

@@ -3,6 +3,7 @@
 #include "ScenecapsEditorViewportClient.h"
 #include "ScenecapsEditorToolkit.h"
 #include "Engine/World.h"
+#include "Engine/TextureCube.h"
 #include "PreviewScene.h"
 #include "SceneView.h"
 #include "CollisionQueryParams.h"
@@ -39,7 +40,14 @@ FScenecapsEditorViewportClient::FScenecapsEditorViewportClient(
     {
         const UScenecapsViewportSettings* Settings = GetMutableDefault<UScenecapsViewportSettings>();
         if (!Settings || !Settings->bLockExposureForHDRI || !Settings->bEnableHDRISkybox
-            || Settings->HDRISkyboxTexture.IsNull() || Settings->HDRISkyboxIntensity <= 0.f)
+            || Settings->HDRISkyboxIntensity <= 0.f)
+        {
+            return;
+        }
+
+        // IsNull() 只表示软引用没有路径；有路径但资源加载失败时它仍为 false。
+        // 这里必须实际同步加载并检查产物，避免 HDRI 不可见却仍锁定视口曝光。
+        if (!Settings->HDRISkyboxTexture.LoadSynchronous())
         {
             return;
         }

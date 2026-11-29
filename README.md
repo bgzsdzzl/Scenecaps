@@ -43,7 +43,7 @@ Scenecaps 以「场景集合资产」为核心，将关卡中的多个对象组�
 | Python API | `unreal.ScenecapsPythonLibrary` 脚本化建集合 / 生成 |
 
 > [!NOTE]
-> Data Layer 的加载状态触发重建目前仅在编辑器中生效。Game 目标尚未提供等价的运行时 Data Layer 处理，运行时需通过显式调用触发重建。
+> 自 1.1.0 起，Game 目标也提供运行时 Data Layer 状态查询、设置与按距离批量激活 API（`IsTargetDataLayerActiveRuntime` / `SetTargetDataLayerRuntimeState` / `ActivateDataLayersByDistance`）。编辑器中的加载状态仍会自动触发重建；运行时可通过这些 API 显式驱动分块加载。
 
 ---
 

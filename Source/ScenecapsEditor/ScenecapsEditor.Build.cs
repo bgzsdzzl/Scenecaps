@@ -33,10 +33,18 @@ public class ScenecapsEditor : ModuleRules
             "AppFramework", 
             "InputCore", 
             "ContentBrowser",
-            "PythonScriptPlugin",
             "EditorScriptingUtilities",
             "Kismet",
             "Json"
         });
+
+        // PythonScriptPlugin 是可选插件：仅在编辑器构建且启用 Python 支持时才依赖，
+        // 避免禁用该插件的工程项目因强依赖而无法构建。
+        // Python API 层（UScenecapsPythonLibrary）不直接包含 Python 头文件，
+        // 因此插件不可用时相关代码仍可正常编译。
+        if (Target.bBuildEditor && Target.bCompilePython)
+        {
+            PrivateDependencyModuleNames.Add("PythonScriptPlugin");
+        }
     }
 }

@@ -106,6 +106,15 @@ namespace
         return bAllSucceeded;
     }
 
+    /** 条目 ParentId 指向源资产根节点时重映射到目标资产根节点，避免顶层条目变成孤儿 */
+    void RemapRootParent(FScenecapsEntry& Entry, const FGuid& SourceRootId, const FGuid& TargetRootId)
+    {
+        if (SourceRootId.IsValid() && SourceRootId != TargetRootId && Entry.ParentId == SourceRootId)
+        {
+            Entry.ParentId = TargetRootId;
+        }
+    }
+
     void AppendEntryList(FString& Lines, const TCHAR* Label,
         const TMap<FGuid, const FScenecapsEntry*>& Entries, bool& bAnyDifference)
     {
@@ -130,7 +139,7 @@ namespace
 
     /** 把 JSON 条目记录应用到 Target 的 Entries；bOnlyExisting=true 时仅修改已存在条目 */
     void ApplyEntryRecords(UScenecapsAsset* Target, const TArray<TSharedPtr<FJsonValue>>& Records,
-        bool bOnlyExisting, bool& bChanged)
+        bool bOnlyExisting, const FGuid& SourceRootId, bool& bChanged)
     {
         const UScriptStruct* EntryStruct = FScenecapsEntry::StaticStruct();
         for (const TSharedPtr<FJsonValue>& Value : Records)
@@ -167,18 +176,26 @@ namespace
                 }
                 FScenecapsEntry NewEntry;
                 NewEntry.EntryId = EntryId;
-                DeserializeStruct(Object, EntryStruct, &NewEntry, Target);
+                // 反序列化失败时跳过该记录，不追加不完整条目
+                if (!DeserializeStruct(Object, EntryStruct, &NewEntry, Target))
+                {
+                    continue;
+                }
+                RemapRootParent(NewEntry, SourceRootId, Target->RootId);
                 Target->Entries.Add(MoveTemp(NewEntry));
                 bChanged = true;
             }
             else if (bOnlyExisting)
             {
                 FScenecapsEntry Patched = Target->Entries[FoundIndex];
-                if (DeserializeStruct(Object, EntryStruct, &Patched, Target)
-                    && !StructsEqual(EntryStruct, &Target->Entries[FoundIndex], &Patched))
+                if (DeserializeStruct(Object, EntryStruct, &Patched, Target))
                 {
-                    Target->Entries[FoundIndex] = MoveTemp(Patched);
-                    bChanged = true;
+                    RemapRootParent(Patched, SourceRootId, Target->RootId);
+                    if (!StructsEqual(EntryStruct, &Target->Entries[FoundIndex], &Patched))
+                    {
+                        Target->Entries[FoundIndex] = MoveTemp(Patched);
+                        bChanged = true;
+                    }
                 }
             }
         }
@@ -222,7 +239,11 @@ namespace
                 }
                 FScenecapsVariant NewVariant;
                 NewVariant.Name = VariantName;
-                DeserializeStruct(Object, VariantStruct, &NewVariant, Target);
+                // 反序列化失败时跳过该记录，不追加不完整变体
+                if (!DeserializeStruct(Object, VariantStruct, &NewVariant, Target))
+                {
+                    continue;
+                }
                 Target->Variants.Add(MoveTemp(NewVariant));
                 bChanged = true;
             }
@@ -444,13 +465,18 @@ bool FScenecapsAssetDiffUtils::MergeInto(UScenecapsAsset* Target, const USceneca
         const int32* FoundIndex = TargetEntries.Find(SourceEntry.EntryId);
         if (!FoundIndex)
         {
-            Target->Entries.Add(SourceEntry);
+            FScenecapsEntry MergedEntry = SourceEntry;
+            // 源根节点与目标根节点不同时，顶层条目的父级改挂到目标根节点
+            RemapRootParent(MergedEntry, Source->RootId, Target->RootId);
+            Target->Entries.Add(MoveTemp(MergedEntry));
             TargetEntries.Add(SourceEntry.EntryId, Target->Entries.Num() - 1);
             bChanged = true;
         }
         else if (bPreferSource && !StructsEqual(EntryStruct, &Target->Entries[*FoundIndex], &SourceEntry))
         {
-            Target->Entries[*FoundIndex] = SourceEntry;
+            FScenecapsEntry MergedEntry = SourceEntry;
+            RemapRootParent(MergedEntry, Source->RootId, Target->RootId);
+            Target->Entries[*FoundIndex] = MoveTemp(MergedEntry);
             bChanged = true;
         }
     }
@@ -473,19 +499,18 @@ bool FScenecapsAssetDiffUtils::MergeInto(UScenecapsAsset* Target, const USceneca
             bChanged = true;
             continue;
         }
-        if (!bPreferSource)
-        {
-            continue;
-        }
-
         FScenecapsVariant& TargetVariant = Target->Variants[*FoundIndex];
-        if (!StructsEqual(VariantStruct, &TargetVariant, &SourceVariant))
+        if (bPreferSource && !StructsEqual(VariantStruct, &TargetVariant, &SourceVariant))
         {
-            // 描述等简单字段以 Source 为准，Overrides 另行合并
-            const FText OldDescription = TargetVariant.Description;
-            TargetVariant.Description = SourceVariant.Description;
-            if (!OldDescription.EqualTo(TargetVariant.Description))
+            // 描述与父变体等简单字段以 Source 为准，Overrides 另行合并
+            if (!TargetVariant.Description.EqualTo(SourceVariant.Description))
             {
+                TargetVariant.Description = SourceVariant.Description;
+                bChanged = true;
+            }
+            if (TargetVariant.ParentVariant != SourceVariant.ParentVariant)
+            {
+                TargetVariant.ParentVariant = SourceVariant.ParentVariant;
                 bChanged = true;
             }
         }
@@ -504,7 +529,8 @@ bool FScenecapsAssetDiffUtils::MergeInto(UScenecapsAsset* Target, const USceneca
                 TargetOverrides.Add(SourceOverride.EntryId, TargetVariant.Overrides.Num() - 1);
                 bChanged = true;
             }
-            else if (!StructsEqual(OverrideStruct, &TargetVariant.Overrides[*OverrideIndex], &SourceOverride))
+            // 仅 bPreferSource 时覆盖已有项；无论偏好如何，源独有覆盖都要追加
+            else if (bPreferSource && !StructsEqual(OverrideStruct, &TargetVariant.Overrides[*OverrideIndex], &SourceOverride))
             {
                 TargetVariant.Overrides[*OverrideIndex] = SourceOverride;
                 bChanged = true;
@@ -550,6 +576,8 @@ bool FScenecapsAssetDiffUtils::ExportDiffToJson(const UScenecapsAsset* A, const 
     Root->SetNumberField(TEXT("Version"), 1);
     Root->SetStringField(TEXT("OldAsset"), A ? A->GetPathName() : FString());
     Root->SetStringField(TEXT("NewAsset"), B ? B->GetPathName() : FString());
+    // 记录差异来源（NewAsset）的根节点 Id，供应用时把顶层条目的父级重映射到目标根节点
+    Root->SetStringField(TEXT("RootId"), B ? B->RootId.ToString() : FString());
 
     TArray<TSharedPtr<FJsonValue>> AddedEntries;
     TArray<TSharedPtr<FJsonValue>> RemovedEntries;
@@ -670,6 +698,16 @@ bool FScenecapsAssetDiffUtils::ApplyDiffFromJson(UScenecapsAsset* Target, const 
     }
 
     bool bChanged = false;
+    TSet<FGuid> DeletedEntryIds;
+
+    // 导出端写入的是差异来源（NewAsset）的 RootId；旧版 JSON 无此字段时跳过父级重映射
+    FGuid SourceRootId;
+    FString SourceRootIdText;
+    if (Root->TryGetStringField(TEXT("RootId"), SourceRootIdText))
+    {
+        FGuid::Parse(SourceRootIdText, SourceRootId);
+    }
+
     const TSharedPtr<FJsonObject>* EntryDiff = nullptr;
     if (Root->TryGetObjectField(TEXT("Entries"), EntryDiff) && EntryDiff && EntryDiff->IsValid())
     {
@@ -683,6 +721,7 @@ bool FScenecapsAssetDiffUtils::ApplyDiffFromJson(UScenecapsAsset* Target, const 
                 {
                     continue;
                 }
+                DeletedEntryIds.Add(EntryId);
                 for (int32 Index = Target->Entries.Num() - 1; Index >= 0; --Index)
                 {
                     if (Target->Entries[Index].EntryId == EntryId)
@@ -697,12 +736,12 @@ bool FScenecapsAssetDiffUtils::ApplyDiffFromJson(UScenecapsAsset* Target, const 
         const TArray<TSharedPtr<FJsonValue>>* Added = nullptr;
         if ((*EntryDiff)->TryGetArrayField(TEXT("Added"), Added) && Added)
         {
-            ApplyEntryRecords(Target, *Added, false, bChanged);
+            ApplyEntryRecords(Target, *Added, false, SourceRootId, bChanged);
         }
         const TArray<TSharedPtr<FJsonValue>>* Modified = nullptr;
         if ((*EntryDiff)->TryGetArrayField(TEXT("Modified"), Modified) && Modified)
         {
-            ApplyEntryRecords(Target, *Modified, true, bChanged);
+            ApplyEntryRecords(Target, *Modified, true, SourceRootId, bChanged);
         }
     }
 
@@ -735,6 +774,23 @@ bool FScenecapsAssetDiffUtils::ApplyDiffFromJson(UScenecapsAsset* Target, const 
         if ((*VariantDiff)->TryGetArrayField(TEXT("Modified"), Modified) && Modified)
         {
             ApplyVariantRecords(Target, *Modified, true, bChanged);
+        }
+    }
+
+    // 删除条目后，清理所有变体中引用该 EntryId 的过时覆盖
+    if (DeletedEntryIds.Num() > 0)
+    {
+        for (FScenecapsVariant& Variant : Target->Variants)
+        {
+            const int32 OldNum = Variant.Overrides.Num();
+            Variant.Overrides.RemoveAll([&DeletedEntryIds](const FScenecapsEntryOverride& Override)
+            {
+                return DeletedEntryIds.Contains(Override.EntryId);
+            });
+            if (Variant.Overrides.Num() != OldNum)
+            {
+                bChanged = true;
+            }
         }
     }
 

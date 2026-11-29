@@ -21,6 +21,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
 struct FScenecapsAsyncSpawnTask
 {
     int32 EntryIndex = INDEX_NONE;
+    // 多帧期间资产条目可能被删除/重排，按 EntryId 重新查找，而非依赖易失效的数组下标
+    FGuid EntryId;
     FTransform ParentWorld = FTransform::Identity;
     bool bParentSkipped = false;
 };
@@ -64,7 +66,7 @@ public:
     FOnScenecapsAsyncSpawnCompleted OnAsyncSpawnCompleted;
 
 private:
-    /** 世界 TimerManager 每帧回调，处理 EntriesPerFrame 个条目。 */
+    /** 由 TimerManager 的 SetTimerForNextTick 每帧调度，处理 EntriesPerFrame 个条目并调度下一帧。 */
     void ProcessBatch();
 
     /** 结束并广播；bCompleted=false 表示取消 / 中止。 */
@@ -73,6 +75,8 @@ private:
     bool bIsRunning = false;
     int32 EntriesPerFrame = 1;
     int32 NextTaskIndex = 0;
+    // 代次令牌：取消 / 重新生成后递增，使上一轮已排队的 ProcessBatch 回调自行失效
+    uint32 Generation = 0;
 
     TWeakObjectPtr<UScenecapsAsset> WeakAsset;
     TWeakObjectPtr<AActor> WeakWorldContextActor;
@@ -81,5 +85,4 @@ private:
     TArray<FScenecapsAsyncSpawnTask> Tasks;
     TMap<FGuid, AActor*> EntryToActor;
     TArray<TWeakObjectPtr<AActor>> SpawnedActors;
-    FTimerHandle TickTimerHandle;
 };
