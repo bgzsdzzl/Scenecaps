@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 256" width="900" height="256" role="img" aria-label="Scenecaps logo">
+  <title>Scenecaps — 场景胶囊</title>
+  <defs>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8FE9FF"/>
+      <stop offset="0.55" stop-color="#4AA8EC"/>
+      <stop offset="1" stop-color="#1E5FA8"/>
+    </linearGradient>
+    <linearGradient id="top" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8FE9FF" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#3A9BE8" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="lf" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4AA8EC" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#1E5FA8" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="rf" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2E8DE6" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#123E76" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#F0FBFF"/>
+      <stop offset="0.35" stop-color="#8FE9FF"/>
+      <stop offset="0.7" stop-color="#3E9CE8"/>
+      <stop offset="1" stop-color="#1B5FA8"/>
+    </linearGradient>
+    <linearGradient id="word2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#8FE9FF" stop-opacity="0.15"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 图形：悬浮变体块 + 立方体（透明背景） -->
+  <g transform="translate(0 8)">
+    <g stroke="url(#edge)" stroke-width="2" stroke-linejoin="round" opacity="0.85">
+      <path d="M128 28 L152 42 L128 56 L104 42 Z" fill="url(#top)"/>
+      <path d="M104 42 L128 56 L128 84 L104 70 Z" fill="url(#lf)"/>
+      <path d="M152 42 L128 56 L128 84 L152 70 Z" fill="url(#rf)"/>
+    </g>
+    <path d="M128 84 L128 100" stroke="#8FE9FF" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="3 5"/>
+
+    <g stroke="url(#edge)" stroke-width="2.6" stroke-linejoin="round">
+      <path d="M128 100 L190 134 L128 168 L66 134 Z" fill="url(#top)"/>
+      <path d="M66 134 L128 168 L128 236 L66 202 Z" fill="url(#lf)"/>
+      <path d="M190 134 L128 168 L128 236 L190 202 Z" fill="url(#rf)"/>
+    </g>
+    <g stroke="#8FE9FF" stroke-opacity="0.30" stroke-width="1.4" fill="none">
+      <path d="M97 117 L159 151 M97 151 L159 117"/>
+      <path d="M97 159 L97 227 M159 159 L159 227"/>
+    </g>
+  </g>
+
+  <!-- 渐变艺术字 -->
+  <text x="248" y="158" fill="url(#word)" font-family="Segoe UI, Helvetica, Arial, sans-serif"
+        font-size="86" font-weight="700" letter-spacing="4">SCENECAPS</text>
+  <text x="250" y="190" fill="url(#word2)" font-family="Segoe UI, Helvetica, Arial, sans-serif"
+        font-size="14" font-weight="500" letter-spacing="8">NON-DESTRUCTIVE SCENE ASSEMBLY</text>
+</svg>

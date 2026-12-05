@@ -1,4 +1,6 @@
-# Scenecaps / 场景胶囊
+<p align="center">
+  <img src="Branding/scenecaps-logo.svg" alt="Scenecaps" width="720">
+</p>
 
 > 当前版本：**1.1.0**（正式版） · Unreal Engine 5.8+
 

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Scenecaps icon">
+  <title>Scenecaps icon</title>
+  <defs>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A8F0FF"/>
+      <stop offset="0.55" stop-color="#4AA8EC"/>
+      <stop offset="1" stop-color="#1E5FA8"/>
+    </linearGradient>
+    <linearGradient id="top" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8FE9FF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#3A9BE8" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="lf" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4AA8EC" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#1E5FA8" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="rf" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2E8DE6" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#123E76" stop-opacity="0.03"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 悬浮变体块 -->
+  <g stroke="url(#edge)" stroke-width="2.4" stroke-linejoin="round" opacity="0.9">
+    <path d="M128 34 L152 48 L128 62 L104 48 Z" fill="url(#top)"/>
+    <path d="M104 48 L128 62 L128 90 L104 76 Z" fill="url(#lf)"/>
+    <path d="M152 48 L128 62 L128 90 L152 76 Z" fill="url(#rf)"/>
+  </g>
+  <path d="M128 90 L128 106" stroke="#8FE9FF" stroke-opacity="0.5" stroke-width="2.4" stroke-dasharray="3 5"/>
+
+  <!-- 主体立方体 -->
+  <g stroke="url(#edge)" stroke-width="3.2" stroke-linejoin="round">
+    <path d="M128 106 L190 140 L128 174 L66 140 Z" fill="url(#top)"/>
+    <path d="M66 140 L128 174 L128 242 L66 208 Z" fill="url(#lf)"/>
+    <path d="M190 140 L128 174 L128 242 L190 208 Z" fill="url(#rf)"/>
+  </g>
+  <g stroke="#8FE9FF" stroke-opacity="0.35" stroke-width="1.8" fill="none">
+    <path d="M97 123 L159 157 M97 157 L159 123"/>
+    <path d="M97 165 L97 233 M159 165 L159 233"/>
+  </g>
+</svg>
