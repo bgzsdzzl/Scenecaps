@@ -8,6 +8,7 @@
 class FScenecapsEditorToolkit;
 class IConsoleObject;
 class UScenecapsActorFactory;
+class FSlateStyleSet;
 
 class FScenecapsEditorModule : public IModuleInterface
 {
@@ -44,4 +45,7 @@ private:
     /** 显式注册的 Actor 工厂（本模块加载晚于引擎自动扫描，必须自己注册才能拖放） */
     TStrongObjectPtr<UScenecapsActorFactory> RegisteredPlacementFactory;
     TStrongObjectPtr<UScenecapsActorFactory> RegisteredLegacyFactory;
+
+    /** 资产图标 Slate 样式集（ClassIcon/ClassThumbnail.ScenecapsAsset） */
+    TSharedPtr<FSlateStyleSet> ScenecapsStyleSet;
 };

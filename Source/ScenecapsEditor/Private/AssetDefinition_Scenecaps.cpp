@@ -3,6 +3,25 @@
 #include "ScenecapsEditorToolkit.h"
 #include "SDetailsDiff.h"
 #include "Misc/PackageName.h"
+#include "Styling/SlateStyleRegistry.h"
+
+const FSlateBrush* UAssetDefinition_Scenecaps::GetIconBrush(const FAssetData&, const FName) const
+{
+    if (const ISlateStyle* Style = FSlateStyleRegistry::FindSlateStyle(FName(TEXT("ScenecapsStyle"))))
+    {
+        return Style->GetBrush(TEXT("ClassIcon.ScenecapsAsset"));
+    }
+    return nullptr;
+}
+
+const FSlateBrush* UAssetDefinition_Scenecaps::GetThumbnailBrush(const FAssetData&, const FName) const
+{
+    if (const ISlateStyle* Style = FSlateStyleRegistry::FindSlateStyle(FName(TEXT("ScenecapsStyle"))))
+    {
+        return Style->GetBrush(TEXT("ClassThumbnail.ScenecapsAsset"));
+    }
+    return nullptr;
+}
 
 EAssetCommandResult UAssetDefinition_Scenecaps::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {

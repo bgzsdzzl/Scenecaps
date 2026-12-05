@@ -16,6 +16,10 @@
 #include "AssetDefinitionRegistry.h"
 #include "Subsystems/PlacementSubsystem.h"
 #include "Factories/AssetFactoryInterface.h"
+#include "Interfaces/IPluginManager.h"
+#include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleRegistry.h"
+#include "Brushes/SlateImageBrush.h"
 
 #include "Widgets/SWindow.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -46,6 +50,22 @@ void FScenecapsEditorModule::StartupModule()
     if (UAssetDefinitionRegistry* Registry = UAssetDefinitionRegistry::Get())
     {
         Registry->RegisterAssetDefinition(GetMutableDefault<UAssetDefinition_Scenecaps>());
+    }
+
+    // 资产图标：注册 Slate 样式，使内容浏览器按 ClassIcon/ClassThumbnail.ScenecapsAsset
+    // 找到 Resources/Icon128.png，而不是回退到默认齿轮
+    const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("Scenecaps"));
+    if (Plugin.IsValid())
+    {
+        const FString ResourcesDir = Plugin->GetBaseDir() / TEXT("Resources");
+        const FString IconPath = ResourcesDir / TEXT("Icon128.png");
+        ScenecapsStyleSet = MakeShared<FSlateStyleSet>(TEXT("ScenecapsStyle"));
+        ScenecapsStyleSet->SetContentRoot(ResourcesDir);
+        ScenecapsStyleSet->Set(TEXT("ClassIcon.ScenecapsAsset"),
+            new FSlateImageBrush(IconPath, FVector2D(16.f, 16.f)));
+        ScenecapsStyleSet->Set(TEXT("ClassThumbnail.ScenecapsAsset"),
+            new FSlateImageBrush(IconPath, FVector2D(64.f, 64.f)));
+        FSlateStyleRegistry::RegisterSlateStyle(*ScenecapsStyleSet);
     }
 
     if (FModuleManager::Get().IsModuleLoaded(TEXT("AssetTools")))
@@ -122,6 +142,12 @@ void FScenecapsEditorModule::ShutdownModule()
     if (UAssetDefinitionRegistry* Registry = UAssetDefinitionRegistry::Get())
     {
         Registry->UnregisterAssetDefinition(GetMutableDefault<UAssetDefinition_Scenecaps>());
+    }
+
+    if (ScenecapsStyleSet.IsValid())
+    {
+        FSlateStyleRegistry::UnRegisterSlateStyle(*ScenecapsStyleSet);
+        ScenecapsStyleSet.Reset();
     }
 
     ScenecapsAssetCategories::GCategoryBit = 0;

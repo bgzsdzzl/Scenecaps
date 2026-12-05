@@ -25,4 +25,8 @@ public:
     }
     virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
     virtual EAssetCommandResult PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const override;
+
+    /** 资产小图标 / 缩略图，取自模块注册的 Slate 样式集 */
+    virtual const FSlateBrush* GetIconBrush(const FAssetData& InAssetData, const FName InClassName) const override;
+    virtual const FSlateBrush* GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const override;
 };

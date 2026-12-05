@@ -35,7 +35,8 @@ public class ScenecapsEditor : ModuleRules
             "ContentBrowser",
             "EditorScriptingUtilities",
             "Kismet",
-            "Json"
+            "Json",
+            "Projects"
         });
 
         // PythonScriptPlugin 是可选插件：仅在编辑器构建且启用 Python 支持时才依赖，
